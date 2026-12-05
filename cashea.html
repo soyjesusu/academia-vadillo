@@ -25,6 +25,8 @@ h1{font-size:22px;margin:0 0 14px}
 .lec[aria-current=true]{border-left-color:var(--acc);background:var(--acc-soft);font-weight:600}
 .lec .mini{height:4px;margin-top:6px}
 .lec.done::after{content:" ✔";color:var(--acc)}
+.mod.bloqueado h3{color:var(--mute)}
+.mod.bloqueado .futuro{border-style:solid;background:var(--bg)}
 .futuro{font-size:14px;color:var(--mute);border:1px dashed var(--line);border-radius:6px;padding:8px 10px;margin-top:6px}
 main{padding:32px clamp(18px,4vw,56px) 64px;max-width:900px;width:100%}
 .ruta{color:var(--mute);font-size:15px;margin:0 0 6px}
@@ -101,7 +103,12 @@ auth.onAuthStateChanged(async (user) => {
         if (cursos.includes(CURSO_ACTUAL)) {
             document.getElementById('loader-seguridad').style.display = 'none';
             document.getElementById('app-curso').style.display = 'grid';
-            inicializarSistemaCurso();
+            // Módulos habilitados por el admin: arreglo "cashea_modulos" con valores como "cashea_mod1", "cashea_mod2".
+            // El módulo 1 siempre está activo.
+            const rawMods = d && Array.isArray(d.cashea_modulos) ? d.cashea_modulos : [];
+            const activos = rawMods.map(x => { const m = String(x).trim().toLowerCase().match(/^cashea_mod(\d+)$/); return m ? Number(m[1]) : null; }).filter(n => n !== null);
+            if (!activos.includes(1)) activos.push(1);
+            inicializarSistemaCurso(activos);
         } else {
             const motivo = !snap.exists
                 ? 'No existe el registro "alumnos/' + email + '" en Firestore.'
@@ -121,12 +128,13 @@ auth.onAuthStateChanged(async (user) => {
 /* =====================================================
    LÓGICA DEL CURSO Y RENDERIZADO
    ===================================================== */
-function inicializarSistemaCurso() {
+function inicializarSistemaCurso(activos) {
     const CURSO = {
       titulo: "Cashea de Vadillo",
       modulos: [
         {
           id: "m1",
+          numero: 1,
           titulo: "Módulo 1: Introducción y Funcionamiento de Cashea",
           lecciones: [
             { 
@@ -151,12 +159,41 @@ function inicializarSistemaCurso() {
               duracion: "" 
             }
           ]
+        },
+        {
+          id: "m2",
+          numero: 2,
+          titulo: "Módulo 2",
+          lecciones: [
+            {
+              id: "2-1",
+              titulo: "Lección 2.1",
+              descripcion: "",
+              video: "https://vadillo-cashea.systeme.io/cashea_modulo2_1",
+              duracion: ""
+            },
+            {
+              id: "2-2",
+              titulo: "Lección 2.2",
+              descripcion: "",
+              video: "https://vadillo-cashea.systeme.io/cashea_modulo2_2",
+              duracion: ""
+            },
+            {
+              id: "2-3",
+              titulo: "Lección 2.3",
+              descripcion: "",
+              video: "https://vadillo-cashea.systeme.io/cashea_modulo2_3",
+              duracion: ""
+            }
+          ]
         }
       ]
     };
 
     const KEY = "progreso-cashea";
-    const todas = CURSO.modulos.flatMap(m => m.lecciones.filter(l => !l.proximamente).map(l => ({...l, modulo: m.titulo})));
+    const moduloActivo = m => activos.includes(m.numero);
+    const todas = CURSO.modulos.filter(moduloActivo).flatMap(m => m.lecciones.filter(l => !l.proximamente).map(l => ({...l, modulo: m.titulo})));
     let prog = {};
     try { prog = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
     const guardar = () => { try { localStorage.setItem(KEY, JSON.stringify(prog)); } catch (e) {} };
@@ -166,7 +203,10 @@ function inicializarSistemaCurso() {
 
     function dibujarIndice(actual) {
       $("tituloCurso").textContent = CURSO.titulo;
-      $("indice").innerHTML = CURSO.modulos.map(m => `
+      $("indice").innerHTML = CURSO.modulos.map(m => !moduloActivo(m) ? `
+        <div class="mod bloqueado"><h3>🔒 ${m.titulo}</h3>
+          <div class="futuro">Módulo bloqueado. Se habilita cuando se valide el pago de este módulo.</div>
+        </div>` : `
         <div class="mod"><h3>${m.titulo}</h3>
         ${m.lecciones.map(l => l.proximamente ? `<div class="futuro">${l.titulo} (próximamente)</div>` : `
           <button class="lec ${hecha(l.id) ? "done" : ""}" data-id="${l.id}" ${l.id === actual ? 'aria-current="true"' : ""}>
@@ -199,7 +239,7 @@ function inicializarSistemaCurso() {
         <div class="video">${contenidoVideo}</div>${aviso}
         <div class="progreso"><label><span>Progreso de la lección</span><span id="pTxt">${p}%</span></label>
           <div class="bar"><i id="pBar" style="width:${p}%"></i></div></div>
-        <section class="teoria"><h3>De qué trata</h3><p>${l.descripcion}</p></section>
+        ${l.descripcion ? `<section class="teoria"><h3>De qué trata</h3><p>${l.descripcion}</p></section>` : ""}
         <div class="acciones">
           <button class="btn sec" id="ant" ${i === 0 ? "disabled" : ""}>Lección anterior</button>
           <button class="btn" id="hecha">${hecha(l.id) ? "Lección completada" : "Marcar como completada"}</button>
