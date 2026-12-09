@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Panel de administrador - Academia Vadillo</title>
+<style>
+:root{--bg:#f2f5f4;--panel:#fff;--ink:#1a2b3c;--mute:#5c6d7c;--line:#d3dcd8;--acc:#1d6b4f;--acc-soft:#dcefe7;--err:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#101a17;--panel:#16231f;--ink:#e6efeb;--mute:#97aaa2;--line:#2a3d36;--acc:#4fc79a;--acc-soft:#1d3a30;--err:#ff8f86}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+.wrap{max-width:960px;margin:0 auto;padding:24px 18px 60px}
+h1{font-size:24px;margin:0 0 4px}
+.sub{color:var(--mute);margin:0 0 20px;font-size:15px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
+input{font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);width:100%}
+label{display:block;font-size:14px;color:var(--mute);margin:12px 0 4px}
+button{font:600 15px system-ui,sans-serif;padding:9px 14px;border-radius:7px;border:1px solid var(--acc);background:var(--acc);color:#fff;cursor:pointer}
+@media (prefers-color-scheme:dark){button{color:#08261c}}
+button.sec{background:none;color:var(--acc)}
+button.rev{background:none;color:var(--err);border-color:var(--err)}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.msg{min-height:1.4em;font-size:14px;margin:10px 0 0}
+.msg.err{color:var(--err)}
+.msg.ok{color:var(--acc)}
+.fila{display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
+.fila:first-child{border-top:0}
+.mail{font-weight:600;word-break:break-all}
+.est{font-size:13px;color:var(--mute)}
+.mods{display:contents}
+.mbtn{display:flex;flex-direction:column;gap:4px;align-items:stretch;min-width:150px}
+.tag{font-size:12px;color:var(--acc);font-weight:600}
+.vacio{color:var(--mute);padding:12px 0}
+@media(max-width:700px){.fila{grid-template-columns:1fr}.mbtn{min-width:0}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- LOGIN -->
+  <section id="vLogin" style="max-width:380px;margin:60px auto 0">
+    <h1>Panel de administrador</h1>
+    <p class="sub">Academia Vadillo · Cashea</p>
+    <div class="card">
+      <label for="lEmail">Correo</label>
+      <input id="lEmail" type="email" autocomplete="username">
+      <label for="lPass">Clave</label>
+      <input id="lPass" type="password" autocomplete="current-password">
+      <p class="msg err" id="lMsg" role="alert"></p>
+      <button id="lBtn" type="button" style="width:100%;margin-top:6px">Entrar</button>
+    </div>
+  </section>
+
+  <!-- PANEL -->
+  <section id="vPanel" hidden>
+    <div class="top">
+      <div>
+        <h1>Validar pagos de Cashea</h1>
+        <p class="sub" id="quien" style="margin:0"></p>
+      </div>
+      <button class="sec" id="salir" type="button">Cerrar sesión</button>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <label for="buscar" style="margin-top:0">Buscar alumno por correo</label>
+      <input id="buscar" type="search" placeholder="correo@ejemplo.com">
+      <p class="msg" id="msg" role="status"></p>
+    </div>
+
+    <div class="card" id="lista"></div>
+  </section>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+<script>
+/* ============ CONFIGURACIÓN ============ */
+// Cambia esto por el correo (o correos) de tu usuario administrador
+const ADMIN_EMAILS = ["soyjesusu@gmail.com"];
+const MODULOS_VALIDABLES = [2, 3]; // el módulo 1 siempre está activo
+
+firebase.initializeApp({
+  apiKey: "AIzaSyAbHMbkIZi7_2zh1tkl2rVopAr0bsAzcfU",
+  authDomain: "academiavadillo.firebaseapp.com",
+  projectId: "academiavadillo",
+  storageBucket: "academiavadillo.firebasestorage.app",
+  messagingSenderId: "105199417873",
+  appId: "1:105199417873:web:519b1901bb35acf3390fb0"
+});
+const auth = firebase.auth();
+const db = firebase.firestore();
+const $ = id => document.getElementById(id);
+const esAdmin = u => !!u && ADMIN_EMAILS.map(e => e.toLowerCase()).includes((u.email || "").toLowerCase());
+
+let alumnos = []; // [{id, cursos, mods:[numeros]}]
+
+function modsDe(d) {
+  const raw = Array.isArray(d.cashea_modulos) ? d.cashea_modulos : [];
+  return raw.map(x => { const m = String(x).trim().toLowerCase().match(/^cashea_mod(\d+)$/); return m ? Number(m[1]) : null; }).filter(n => n !== null);
+}
+function tieneCashea(d) {
+  return Array.isArray(d.cursos) && d.cursos.map(c => String(c).trim().toLowerCase()).includes("cashea");
+}
+function aviso(t, tipo) { const m = $("msg"); m.textContent = t; m.className = "msg " + (tipo || ""); }
+
+/* ============ LOGIN ============ */
+$("lBtn").addEventListener("click", async () => {
+  $("lMsg").textContent = "";
+  try { await auth.signInWithEmailAndPassword($("lEmail").value.trim(), $("lPass").value); }
+  catch (e) { $("lMsg").textContent = "No se pudo entrar: " + (e.code || e.message); }
+});
+$("lPass").addEventListener("keydown", e => { if (e.key === "Enter") $("lBtn").click(); });
+$("salir").addEventListener("click", () => auth.signOut());
+
+auth.onAuthStateChanged(async user => {
+  if (!user) { $("vPanel").hidden = true; $("vLogin").hidden = false; return; }
+  if (!esAdmin(user)) {
+    await auth.signOut();
+    $("lMsg").textContent = "Este usuario no tiene permiso de administrador.";
+    return;
+  }
+  $("vLogin").hidden = true; $("vPanel").hidden = false;
+  $("quien").textContent = "Sesión: " + user.email;
+  cargar();
+});
+
+/* ============ DATOS ============ */
+async function cargar() {
+  aviso("Cargando alumnos…");
+  try {
+    const snap = await db.collection("alumnos").get();
+    alumnos = snap.docs.map(s => ({ id: s.id, d: s.data() }))
+      .filter(a => tieneCashea(a.d))
+      .map(a => ({ id: a.id, mods: modsDe(a.d) }))
+      .sort((a, b) => a.id.localeCompare(b.id));
+    aviso(alumnos.length + " alumno(s) con el curso de Cashea.");
+    dibujar();
+  } catch (e) {
+    aviso("Error al cargar (revisa las reglas de Firestore): " + (e.code || e.message), "err");
+  }
+}
+
+async function cambiar(alumno, n, validar, btn) {
+  const campo = "cashea_mod" + n;
+  const accion = validar ? "validar" : "revocar";
+  if (!confirm("¿" + (validar ? "Validar" : "Revocar") + " el módulo " + n + " para " + alumno.id + "?")) return;
+  btn.disabled = true;
+  try {
+    await db.collection("alumnos").doc(alumno.id).set({
+      cashea_modulos: validar ? firebase.firestore.FieldValue.arrayUnion(campo) : firebase.firestore.FieldValue.arrayRemove(campo),
+      ultimaActualizacion: firebase.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+    alumno.mods = validar ? Array.from(new Set(alumno.mods.concat(n))) : alumno.mods.filter(x => x !== n);
+    aviso("Módulo " + n + (validar ? " validado" : " revocado") + " para " + alumno.id + ".", "ok");
+  } catch (e) {
+    aviso("No se pudo " + accion + ": " + (e.code || e.message), "err");
+  }
+  dibujar();
+}
+
+/* ============ LISTA ============ */
+function dibujar() {
+  const q = $("buscar").value.trim().toLowerCase();
+  const lista = alumnos.filter(a => a.id.toLowerCase().includes(q));
+  const cont = $("lista");
+  cont.textContent = "";
+  if (!lista.length) {
+    const v = document.createElement("div"); v.className = "vacio";
+    v.textContent = q ? "Ningún alumno coincide con la búsqueda." : "No hay alumnos con el curso de Cashea.";
+    cont.appendChild(v); return;
+  }
+  lista.forEach(a => {
+    const fila = document.createElement("div"); fila.className = "fila";
+    const info = document.createElement("div");
+    const mail = document.createElement("div"); mail.className = "mail"; mail.textContent = a.id;
+    const est = document.createElement("div"); est.className = "est";
+    est.textContent = "Módulos activos: 1" + a.mods.filter(n => n !== 1).sort().map(n => ", " + n).join("");
+    info.append(mail, est);
+    fila.appendChild(info);
+    MODULOS_VALIDABLES.forEach(n => {
+      const box = document.createElement("div"); box.className = "mbtn";
+      const activo = a.mods.includes(n);
+      const b = document.createElement("button");
+      b.type = "button";
+      if (activo) {
+        const t = document.createElement("span"); t.className = "tag"; t.textContent = "✔ Módulo " + n + " validado";
+        b.className = "rev"; b.textContent = "Revocar módulo " + n;
+        b.addEventListener("click", () => cambiar(a, n, false, b));
+        box.append(t, b);
+      } else {
+        b.textContent = "Validar módulo " + n;
+        b.addEventListener("click", () => cambiar(a, n, true, b));
+        box.appendChild(b);
+      }
+      fila.appendChild(box);
+    });
+    cont.appendChild(fila);
+  });
+}
+$("buscar").addEventListener("input", dibujar);
+</script>
+</body>
+</html>
