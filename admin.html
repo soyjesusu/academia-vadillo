@@ -65,6 +65,15 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
     </div>
 
     <div class="card" style="margin-bottom:16px">
+      <label for="nuevoEmail" style="margin-top:0">Agregar alumno nuevo (curso de Cashea, módulo 1)</label>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <input id="nuevoEmail" type="email" placeholder="correo@ejemplo.com" style="flex:1;min-width:220px">
+        <button id="agregar" type="button">Agregar alumno</button>
+      </div>
+      <p class="msg" id="msgAdd" role="status"></p>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
       <label for="buscar" style="margin-top:0">Buscar alumno por correo</label>
       <input id="buscar" type="search" placeholder="correo@ejemplo.com">
       <p class="msg" id="msg" role="status"></p>
@@ -202,6 +211,32 @@ function dibujar() {
   });
 }
 $("buscar").addEventListener("input", dibujar);
+
+/* ============ AGREGAR ALUMNO ============ */
+function avisoAdd(t, tipo) { const m = $("msgAdd"); m.textContent = t; m.className = "msg " + (tipo || ""); }
+$("agregar").addEventListener("click", async () => {
+  const email = $("nuevoEmail").value.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { avisoAdd("Escribe un correo válido.", "err"); return; }
+  const btn = $("agregar"); btn.disabled = true;
+  try {
+    const ref = db.collection("alumnos").doc(email);
+    const snap = await ref.get();
+    await ref.set({
+      email: email,
+      cursos: firebase.firestore.FieldValue.arrayUnion("cashea"),
+      ultimaActualizacion: firebase.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+    avisoAdd(snap.exists
+      ? "Ese alumno ya existía: se le agregó el curso de Cashea sin tocar sus otros cursos."
+      : "Alumno agregado. Dile que entre al panel de estudiante y use \"Ya me validaron: crear mi clave\".", "ok");
+    $("nuevoEmail").value = "";
+    await cargar();
+  } catch (e) {
+    avisoAdd("No se pudo agregar: " + (e.code || e.message), "err");
+  }
+  btn.disabled = false;
+});
+$("nuevoEmail").addEventListener("keydown", e => { if (e.key === "Enter") $("agregar").click(); });
 </script>
 </body>
 </html>
