@@ -65,7 +65,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
     </div>
 
     <div class="card" style="margin-bottom:16px">
-      <label for="nuevoEmail" style="margin-top:0">Agregar alumno nuevo (curso de Cashea, módulo 1)</label>
+      <label for="nuevoEmail" style="margin-top:0">Agregar alumno nuevo</label>
+      <div id="cursosSel" role="group" aria-label="Cursos a asignar" style="display:flex;gap:6px 18px;flex-wrap:wrap;margin:2px 0 12px"></div>
       <div style="display:flex;gap:10px;flex-wrap:wrap">
         <input id="nuevoEmail" type="email" placeholder="correo@ejemplo.com" style="flex:1;min-width:220px">
         <button id="agregar" type="button">Agregar alumno</button>
@@ -90,7 +91,14 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
 /* ============ CONFIGURACIÓN ============ */
 // Cambia esto por el correo (o correos) de tu usuario administrador
 const ADMIN_EMAILS = ["soyjesusu@gmail.com"];
-const MODULOS_VALIDABLES = [2, 3]; // el módulo 1 siempre está activo
+const MODULOS_VALIDABLES = [2, 3]; // módulos de Cashea; el módulo 1 siempre está activo
+// "id" debe ser igual al valor que reconoce index.html en el arreglo "cursos"
+const CURSOS_DISPONIBLES = [
+  { id: "cashea", nombre: "Cashea de Vadillo" },
+  { id: "contabilidad", nombre: "Contabilidad Básica" },
+  { id: "excel", nombre: "Excel para Contadores" },
+  { id: "contribuyente ordinario especial", nombre: "Contribuyente Ordinario y Especial" }
+];
 
 firebase.initializeApp({
   apiKey: "AIzaSyAbHMbkIZi7_2zh1tkl2rVopAr0bsAzcfU",
@@ -143,10 +151,9 @@ async function cargar() {
   try {
     const snap = await db.collection("alumnos").get();
     alumnos = snap.docs.map(s => ({ id: s.id, d: s.data() }))
-      .filter(a => tieneCashea(a.d))
-      .map(a => ({ id: a.id, mods: modsDe(a.d) }))
+      .map(a => ({ id: a.id, mods: modsDe(a.d), cursos: Array.isArray(a.d.cursos) ? a.d.cursos.map(c => String(c).trim().toLowerCase()) : [] }))
       .sort((a, b) => a.id.localeCompare(b.id));
-    aviso(alumnos.length + " alumno(s) con el curso de Cashea.");
+    aviso(alumnos.length + " alumno(s) registrados.");
     dibujar();
   } catch (e) {
     aviso("Error al cargar (revisa las reglas de Firestore): " + (e.code || e.message), "err");
@@ -179,7 +186,7 @@ function dibujar() {
   cont.textContent = "";
   if (!lista.length) {
     const v = document.createElement("div"); v.className = "vacio";
-    v.textContent = q ? "Ningún alumno coincide con la búsqueda." : "No hay alumnos con el curso de Cashea.";
+    v.textContent = q ? "Ningún alumno coincide con la búsqueda." : "No hay alumnos registrados.";
     cont.appendChild(v); return;
   }
   lista.forEach(a => {
@@ -187,11 +194,13 @@ function dibujar() {
     const info = document.createElement("div");
     const mail = document.createElement("div"); mail.className = "mail"; mail.textContent = a.id;
     const est = document.createElement("div"); est.className = "est";
-    est.textContent = "Módulos activos: 1" + a.mods.filter(n => n !== 1).sort().map(n => ", " + n).join("");
+    const nombres = a.cursos.map(c => { const k = CURSOS_DISPONIBLES.find(x => x.id === c); return k ? k.nombre : c; });
+    est.textContent = "Cursos: " + (nombres.join(", ") || "ninguno") + (a.cursos.includes("cashea") ? " · Módulos de Cashea activos: 1" + a.mods.filter(n => n !== 1).sort().map(n => ", " + n).join("") : "");
     info.append(mail, est);
     fila.appendChild(info);
     MODULOS_VALIDABLES.forEach(n => {
       const box = document.createElement("div"); box.className = "mbtn";
+      if (!a.cursos.includes("cashea")) { fila.appendChild(box); return; }
       const activo = a.mods.includes(n);
       const b = document.createElement("button");
       b.type = "button";
@@ -213,21 +222,31 @@ function dibujar() {
 $("buscar").addEventListener("input", dibujar);
 
 /* ============ AGREGAR ALUMNO ============ */
+CURSOS_DISPONIBLES.forEach(c => {
+  const l = document.createElement("label");
+  l.style.cssText = "display:flex;align-items:center;gap:6px;margin:0;color:var(--ink);font-size:15px";
+  const i = document.createElement("input");
+  i.type = "checkbox"; i.value = c.id; i.checked = c.id === "cashea"; i.style.width = "auto";
+  l.append(i, document.createTextNode(c.nombre));
+  $("cursosSel").appendChild(l);
+});
 function avisoAdd(t, tipo) { const m = $("msgAdd"); m.textContent = t; m.className = "msg " + (tipo || ""); }
 $("agregar").addEventListener("click", async () => {
   const email = $("nuevoEmail").value.trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { avisoAdd("Escribe un correo válido.", "err"); return; }
+  const elegidos = Array.from(document.querySelectorAll("#cursosSel input:checked")).map(i => i.value);
+  if (!elegidos.length) { avisoAdd("Selecciona al menos un curso.", "err"); return; }
   const btn = $("agregar"); btn.disabled = true;
   try {
     const ref = db.collection("alumnos").doc(email);
     const snap = await ref.get();
     await ref.set({
       email: email,
-      cursos: firebase.firestore.FieldValue.arrayUnion("cashea"),
+      cursos: firebase.firestore.FieldValue.arrayUnion(...elegidos),
       ultimaActualizacion: firebase.firestore.FieldValue.serverTimestamp()
     }, { merge: true });
     avisoAdd(snap.exists
-      ? "Ese alumno ya existía: se le agregó el curso de Cashea sin tocar sus otros cursos."
+      ? "Ese alumno ya existía: se le agregaron los cursos seleccionados sin tocar los que ya tenía."
       : "Alumno agregado. Dile que entre al panel de estudiante y use \"Ya me validaron: crear mi clave\".", "ok");
     $("nuevoEmail").value = "";
     await cargar();
